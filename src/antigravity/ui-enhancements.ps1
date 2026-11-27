@@ -1,4 +1,4 @@
-function Get-AntigravityUiEnhancementsPayload {
+﻿function Get-AntigravityUiEnhancementsPayload {
     @'
 (function () {
   if (window.__ANTIGRAVITY_PLUS_UI_OBSERVER) {
@@ -79,7 +79,7 @@ function Get-AntigravityUiEnhancementsPayload {
       unicode-bidi: isolate !important;
     }
 
-    button[data-testid="worked-for-collapsible"] > span.text-secondary-foreground {
+    button[data-testid="worked-for-collapsible"] > span {
       direction: ltr !important;
       text-align: left !important;
       unicode-bidi: isolate !important;
@@ -215,9 +215,28 @@ function Get-AntigravityUiEnhancementsPayload {
     return sec;
   }
 
+  function isActiveTurnWorkedFor(btn) {
+    if (!btn || !isResponseGenerating()) {
+      return false;
+    }
+    const vp = btn.closest('[data-testid="autoscroll-viewport"]') || document;
+    const allInVp = vp.querySelectorAll('[data-testid="worked-for-collapsible"]');
+    if (allInVp.length === 0 || allInVp[allInVp.length - 1] !== btn) {
+      return false;
+    }
+    const userSteps = vp.querySelectorAll('[data-testid="user-input-step"]');
+    if (userSteps.length > 0) {
+      const latestUserStep = userSteps[userSteps.length - 1];
+      if (!(latestUserStep.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   function formatCollapsibleHeader(btn) {
     if (!btn) return;
-    const span = btn.querySelector('.text-secondary-foreground');
+    const span = btn.querySelector('span.text-secondary-foreground, span.text-muted-foreground, span');
     if (!span) return;
 
     // Read ground-truth isRunning, action count, and timestamps from React Fiber
@@ -257,8 +276,17 @@ function Get-AntigravityUiEnhancementsPayload {
       }
     } catch (e) {}
 
-    // Only rely on React Fiber's native isRunning status
-    // (no DOM heuristic fallbacks which cause false positives when sessions stop)
+    if (startSec > 0 && btn.__agyLastStartSec && btn.__agyLastStartSec !== startSec) {
+      delete btn.__agyLastElapsedSec;
+    }
+    if (startSec > 0) {
+      btn.__agyLastStartSec = startSec;
+    }
+
+    // Keep counting for the active turn's latest worked-for header while the job is still generating
+    if (!isRunning && isActiveTurnWorkedFor(btn)) {
+      isRunning = true;
+    }
 
     const current = span.textContent || '';
     let elapsedSec = 0;
@@ -268,7 +296,7 @@ function Get-AntigravityUiEnhancementsPayload {
         elapsedSec = Math.max(0, Math.floor(Date.now() / 1000 - startSec));
       } else {
         if (!btn.__agyStartTime) {
-          const rawMatch = current.match(/(?:Worked|Working)\s+for\s+(.+?)(?:,|$)/i);
+          const rawMatch = current.match(/(?:Worked|Working)\s+for\s+([^,>∨]+)/i);
           const parsed = parseToSeconds(rawMatch ? rawMatch[1] : '');
           btn.__agyStartTime = (Date.now() / 1000) - parsed;
         }
@@ -276,12 +304,11 @@ function Get-AntigravityUiEnhancementsPayload {
       }
       btn.__agyLastElapsedSec = elapsedSec;
     } else {
-      if (endSec > 0 && startSec > 0 && endSec >= startSec) {
-        elapsedSec = endSec - startSec;
-      } else if (btn.__agyLastElapsedSec) {
-        elapsedSec = btn.__agyLastElapsedSec;
+      const fiberElapsed = (endSec > 0 && startSec > 0 && endSec >= startSec) ? (endSec - startSec) : 0;
+      if (btn.__agyLastElapsedSec || fiberElapsed > 0) {
+        elapsedSec = Math.max(fiberElapsed, btn.__agyLastElapsedSec || 0);
       } else {
-        const rawMatch = current.match(/(?:Worked|Working)\s+for\s+(.+?)(?:,|$)/i);
+        const rawMatch = current.match(/(?:Worked|Working)\s+for\s+([^,>∨]+)/i);
         elapsedSec = parseToSeconds(rawMatch ? rawMatch[1] : '');
       }
       delete btn.__agyStartTime;
@@ -290,12 +317,13 @@ function Get-AntigravityUiEnhancementsPayload {
     const timePart = formatMmSs(elapsedSec);
     const prefix = isRunning ? 'Working for' : 'Worked for';
     const actionText = actions === 1 ? '1 action performed' : `${actions} actions performed`;
+    const chevron = btn.getAttribute('aria-expanded') === 'true' ? '∨' : '>';
 
     let targetText = '';
     if (actions > 0) {
       targetText = `${prefix} ${timePart}, ${actionText}`;
     } else {
-      targetText = `${prefix} ${timePart}`;
+      targetText = `${prefix} ${timePart} ${chevron}`;
     }
 
     if (span.textContent !== targetText) {

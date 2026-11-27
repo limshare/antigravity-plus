@@ -14,7 +14,7 @@ To avoid this error across all agents:
 1. **Use Single Quotes for `-Command` script blocks**:
    ```powershell
    # CORRECT
-   powershell -NoProfile -ExecutionPolicy Bypass -Command '& { Get-Process | Where-Object { $_.ProcessName -like "*antigravity*" } }'
+   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '& { Get-Process | Where-Object { $_.ProcessName -like "*antigravity*" } }'
    ```
 
 2. **Use Backticks (`` ` ``) for PowerShell Escaping, Never Backslashes (`\`)**:
@@ -25,10 +25,13 @@ To avoid this error across all agents:
 3. **Prefer `-File` Invocations over Complex Inline `-Command`**:
    ```powershell
    # CORRECT
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\patch.ps1 -Install
+   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\patch.ps1 -Install
    ```
 
-4. **Set Appropriate `WaitMsBeforeAsync` in `run_command`**:
+4. **Always Pass `-NonInteractive`**:
+   - Include `-NonInteractive` in every automated `powershell` invocation so missing mandatory parameters or prompts fail fast instead of hanging on stdin.
+
+5. **Set Appropriate `WaitMsBeforeAsync` in `run_command`**:
    - Default to `5000` (5000ms) for commands expected to finish quickly, preventing them from being pushed to unnecessary background tasks.
 
 ---
@@ -64,15 +67,15 @@ To avoid this error across all agents:
 Whenever modifying frontend/UI/payload scripts (such as `src/antigravity/*.ps1`):
 1. Update `runtime-manifest.json` via:
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\update-runtime-manifest.ps1
+   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tools\update-runtime-manifest.ps1
    ```
 2. Run relevant tests:
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\ui-enhancements.tests.ps1
+   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\ui-enhancements.tests.ps1
    ```
 3. **Always inject changes into the running Antigravity instance**:
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\patch.ps1 -LiveInject
+   powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\patch.ps1 -LiveInject
    ```
    This ensures updates take effect immediately in the active window without requiring an app restart.
 

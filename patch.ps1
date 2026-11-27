@@ -6,6 +6,7 @@ param(
     [switch]$Update,
     [switch]$ShowLaunchSplash,
     [switch]$LiveInject,
+    [switch]$Doctor,
     [switch]$Menu,
     [AllowEmptyString()][string]$LauncherKey,
     [int]$Port = 0,
@@ -85,6 +86,11 @@ if ($Launch) {
 
 if ($LiveInject) {
     Invoke-AntigravityPlusLiveInject
+    exit 0
+}
+
+if ($Doctor) {
+    Invoke-AntigravityPlusDoctor
     exit 0
 }
 

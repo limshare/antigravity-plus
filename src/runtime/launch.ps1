@@ -1,4 +1,4 @@
-if (-not ('AntigravityNativeWindows' -as [type])) {
+﻿if (-not ('AntigravityNativeWindows' -as [type])) {
     $nativeCode = @'
 using System;
 using System.Collections.Generic;
@@ -917,6 +917,53 @@ function Start-AntigravityPortMonitor {
     Stop-AntigravityMatchingProcesses -Port $Port -LauncherKey $LauncherKey -KnownProcessIds $KnownProcessIds
 }
 
+function Initialize-AntigravityAppStorage {
+    param([Parameter(Mandatory)][string]$StoragePath)
+
+    $parent = Split-Path -Parent $StoragePath
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+
+    $defaults = [ordered]@{
+        'runInBackground'         = 'false'
+        'ide-install-wizard-shown' = 'true'
+        'autoCheckForUpdates'     = 'false'
+    }
+
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+    if (Test-Path -LiteralPath $StoragePath) {
+        try {
+            $raw = [System.IO.File]::ReadAllText($StoragePath, [System.Text.Encoding]::UTF8)
+            if (-not [string]::IsNullOrWhiteSpace($raw)) {
+                $obj = $raw | ConvertFrom-Json
+                if ($obj -is [System.Management.Automation.PSCustomObject]) {
+                    $changed = $false
+                    foreach ($key in $defaults.Keys) {
+                        $desired = $defaults[$key]
+                        $prop = $obj.PSObject.Properties[$key]
+                        if (-not $prop -or [string]$prop.Value -ne $desired) {
+                            $obj | Add-Member -NotePropertyName $key -NotePropertyValue $desired -Force
+                            $changed = $true
+                        }
+                    }
+                    if ($changed) {
+                        $updatedJson = $obj | ConvertTo-Json -Depth 10 -Compress
+                        [System.IO.File]::WriteAllText($StoragePath, $updatedJson, $utf8NoBom)
+                    }
+                    return
+                }
+            }
+        } catch {
+            # Fall through to seed defaults if existing file is unreadable or corrupt JSON
+        }
+    }
+
+    $seedJson = '{"runInBackground":"false","ide-install-wizard-shown":"true","autoCheckForUpdates":"false"}'
+    [System.IO.File]::WriteAllText($StoragePath, $seedJson, [System.Text.Encoding]::ASCII)
+}
+
 function Launch-AntigravityPlus {
     param(
         [int]$PreferredPort = 0,
@@ -957,28 +1004,14 @@ function Launch-AntigravityPlus {
         New-Item -ItemType Directory -Force -Path $userDataDir | Out-Null
     }
 
-    # Pre-seed app_storage.json in ASCII (NO UTF-8 BOM) with runInBackground: false to ensure process exits on window close
+    # Ensure app_storage.json has required defaults (including runInBackground: false)
+    # without overwriting existing onboarding/login/project keys.
     $storageFile = Join-Path $userDataDir 'app_storage.json'
-    $storageJson = '{"runInBackground":"false","ide-install-wizard-shown":"true","autoCheckForUpdates":"false"}'
-    [System.IO.File]::WriteAllText($storageFile, $storageJson, [System.Text.Encoding]::ASCII)
+    Initialize-AntigravityAppStorage -StoragePath $storageFile
 
     # Fallback pre-seed in default local data dir
-    $fallbackDir = Join-Path $env:LOCALAPPDATA 'Antigravity'
-    if (-not (Test-Path -LiteralPath $fallbackDir)) {
-        New-Item -ItemType Directory -Force -Path $fallbackDir | Out-Null
-    }
-    $fallbackStorage = Join-Path $fallbackDir 'app_storage.json'
-    if (Test-Path -LiteralPath $fallbackStorage) {
-        try {
-            $existing = [System.IO.File]::ReadAllText($fallbackStorage)
-            if ($existing -match '"runInBackground"\s*:\s*"true"') {
-                $updated = $existing -replace '"runInBackground"\s*:\s*"true"', '"runInBackground":"false"'
-                [System.IO.File]::WriteAllText($fallbackStorage, $updated, [System.Text.Encoding]::ASCII)
-            }
-        } catch {}
-    } else {
-        [System.IO.File]::WriteAllText($fallbackStorage, $storageJson, [System.Text.Encoding]::ASCII)
-    }
+    $fallbackStorage = Join-Path (Join-Path $env:LOCALAPPDATA 'Antigravity') 'app_storage.json'
+    Initialize-AntigravityAppStorage -StoragePath $fallbackStorage
 
     Write-Info "Launching fresh Antigravity window on loopback debug port $port..."
     Start-AntigravityWithDebug -ExePath $installInfo.ExePath -Port $port -UserDataDir $userDataDir

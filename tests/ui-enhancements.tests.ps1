@@ -35,6 +35,11 @@ if (-not $payload.Contains("testId.includes('user')")) {
     throw 'UI enhancements payload missing guard against user steps.'
 }
 
+# Must keep worked-for timer running for the active turn while response is generating
+if (-not $payload.Contains('isActiveTurnWorkedFor')) {
+    throw 'UI enhancements payload missing isActiveTurnWorkedFor helper.'
+}
+
 # 4. Test runtime manifest entry
 $manifest = Get-Content (Join-Path $repoRoot 'runtime-manifest.json') -Raw | ConvertFrom-Json
 $entry = $manifest.files | Where-Object { $_.path -eq 'src/antigravity/ui-enhancements.ps1' }
@@ -51,6 +56,19 @@ try {
     }
 } finally {
     $algorithm.Dispose()
+}
+
+# 5. Test generalized health check & doctor command presence
+$bundlePayload = Get-AntigravityPayloadBundle
+if (-not $bundlePayload.Contains('__ANTIGRAVITY_PLUS_HEALTH')) {
+    throw 'Payload bundle missing __ANTIGRAVITY_PLUS_HEALTH registry.'
+}
+$sidebarPayload = Get-AntigravitySidebarEnhancementsPayload
+if (-not $sidebarPayload.Contains('getSidebarStore')) {
+    throw 'Sidebar enhancements payload missing getSidebarStore Redux fallback.'
+}
+if (-not (Get-Command -Name Invoke-AntigravityPlusDoctor -CommandType Function -ErrorAction SilentlyContinue)) {
+    throw 'Invoke-AntigravityPlusDoctor function is not defined.'
 }
 
 Write-Host 'ui-enhancements.tests.ps1 passed'

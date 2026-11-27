@@ -1,4 +1,4 @@
-function Get-AntigravityComposerTopBarPayload {
+﻿function Get-AntigravityComposerTopBarPayload {
     @'
 (function () {
   const TOP_BAR_ATTR = 'data-gemini-plus-composer-top-bar';
@@ -12,7 +12,7 @@ function Get-AntigravityComposerTopBarPayload {
   const PROJECT_VAL_ATTR = 'data-gemini-plus-composer-project';
   const PROCESS_BADGE_ATTR = 'data-gemini-plus-composer-process';
   const PROCESS_COUNT_ATTR = 'data-gemini-plus-process-count';
-  const BUILD_VERSION = '2026.09.18.6';
+  const BUILD_VERSION = '2026.11.27.2';
   const STYLE_ID = 'gemini-plus-composer-top-bar-style';
 
   if (window.__GEMINI_PLUS_COMPOSER_TOP_BAR && window.__GEMINI_PLUS_COMPOSER_TOP_BAR.observer) {
@@ -168,19 +168,36 @@ function Get-AntigravityComposerTopBarPayload {
     return map;
   }
 
+  function findNativeProjectTrigger() {
+    return document.querySelector(
+      '[data-testid="project-selector-trigger"]:not([' + PROJECT_BTN_ATTR + ']), ' +
+      'button[aria-label*="Select project" i]:not([' + PROJECT_BTN_ATTR + '])'
+    );
+  }
+
   function resolveProjectName() {
     const projectMap = getProjectMap();
 
-    // 1. URL section param
+    // 1. Live native trigger (in empty state / new chat — authoritative for current selection)
+    const nativeTrigger = findNativeProjectTrigger();
+    if (nativeTrigger) {
+      const textSpan = Array.from(nativeTrigger.querySelectorAll('span')).find((s) => normalizeText(s.textContent));
+      const val = normalizeText(textSpan ? textSpan.textContent : nativeTrigger.textContent);
+      if (val && !isGenericTaskOrChat(val)) {
+        return val;
+      }
+    }
+
+    // 2. URL project / section param
     const urlParams = new URLSearchParams(location.search);
-    const sectionId = urlParams.get('section');
-    if (sectionId) {
-      const cleanId = sectionId.replace(/^header-/, '');
-      if (projectMap[sectionId]) return projectMap[sectionId];
+    const projectOrSectionId = urlParams.get('project') || urlParams.get('section');
+    if (projectOrSectionId) {
+      const cleanId = projectOrSectionId.replace(/^header-/, '');
+      if (projectMap[projectOrSectionId]) return projectMap[projectOrSectionId];
       if (projectMap[cleanId]) return projectMap[cleanId];
     }
 
-    // 2. Active thread
+    // 3. Active thread
     const threadMatch = location.pathname.match(/\/c\/([a-zA-Z0-9_-]+)/);
     const currentThreadId = threadMatch ? threadMatch[1] : null;
     if (currentThreadId) {
@@ -240,16 +257,6 @@ function Get-AntigravityComposerTopBarPayload {
       } catch (e) {}
     }
 
-    // 3. Live native trigger (in empty state when inside project)
-    const nativeTrigger = document.querySelector('[data-testid="project-selector-trigger"], button[aria-label*="Select project" i]');
-    if (nativeTrigger) {
-      const span = nativeTrigger.querySelector('span');
-      const val = normalizeText(span ? span.textContent : nativeTrigger.textContent);
-      if (val && !isGenericTaskOrChat(val)) {
-        return val;
-      }
-    }
-
     // 4. Breadcrumbs: ONLY if 2 or more segments (Segment 0 is Project, Segment 1 is Task)
     const breadcrumbs = Array.from(document.querySelectorAll('[data-testid="breadcrumb-segment"]')).map((b) => normalizeText(b.textContent));
     if (breadcrumbs.length >= 2) {
@@ -274,7 +281,7 @@ function Get-AntigravityComposerTopBarPayload {
   }
 
   function isNewChat() {
-    if (document.querySelector('[data-testid="project-selector-trigger"], button[aria-label*="Select project" i]')) {
+    if (findNativeProjectTrigger()) {
       return true;
     }
     const path = location.pathname;
@@ -295,6 +302,40 @@ function Get-AntigravityComposerTopBarPayload {
     }
 
     return 'main';
+  }
+
+  function isQueuedMessageCard(child, text, testId, cls) {
+    if (testId.includes('queue') || testId.includes('pending') || testId.includes('message') || testId.includes('prompt') ||
+        cls.includes('queue') || cls.includes('pending')) {
+      return true;
+    }
+    if (text.includes('queued') || text.includes('pending message') || text.includes('send now') || text.includes('will be sent')) {
+      return true;
+    }
+    return child.querySelector('button[aria-label*="Send" i], button[aria-label*="Edit" i], button[aria-label*="Delete" i], button[aria-label*="Remove" i]') !== null;
+  }
+
+  function isBulkyProcessCard(child, requireVisible) {
+    if (!child || child.hasAttribute(TOP_BAR_ATTR)) return false;
+    const text = (child.textContent || '').trim().toLowerCase();
+    const testId = (child.getAttribute('data-testid') || '').toLowerCase();
+    const cls = (child.className || '').toString().toLowerCase();
+
+    // Never hide error alerts, troubleshooting notices, retry cards, or queued user messages
+    if (testId.includes('error') || cls.includes('error') || child.getAttribute('role') === 'alert' ||
+        text.includes('error') || text.includes('troubleshooting') || text.includes('retry') ||
+        isQueuedMessageCard(child, text, testId, cls)) {
+      return false;
+    }
+
+    const hasActiveControls = child.querySelector('.animate-spin, button[aria-label*="Stop" i], button[aria-label*="Cancel" i]') !== null;
+    const isProcess = testId.includes('process') || testId.includes('task') ||
+                      cls.includes('process') || cls.includes('task') ||
+                      text.includes('background') || text.includes('running');
+
+    if (hasActiveControls) return true;
+    if (!isProcess || text.length === 0) return false;
+    return requireVisible ? child.offsetParent !== null : true;
   }
 
   function getRunningProcessCount() {
@@ -340,26 +381,7 @@ function Get-AntigravityComposerTopBarPayload {
 
     if (!aboveComposer) return 0;
 
-    const processItems = Array.from(aboveComposer.children).filter((child) => {
-      if (child.hasAttribute(TOP_BAR_ATTR)) return false;
-      const text = (child.textContent || '').trim().toLowerCase();
-      const testId = (child.getAttribute('data-testid') || '').toLowerCase();
-      const cls = (child.className || '').toString().toLowerCase();
-
-      // Exclude error alerts, static notice banners, or retry cards
-      if (testId.includes('error') || cls.includes('error') || child.getAttribute('role') === 'alert' ||
-          text.includes('error') || text.includes('troubleshooting') || text.includes('retry')) {
-        return false;
-      }
-
-      // Only count if it genuinely indicates an active running process or has active spin/stop controls
-      const hasActiveControls = child.querySelector('.animate-spin, button[aria-label*="Stop" i], button[aria-label*="Cancel" i]') !== null;
-      const isProcess = testId.includes('process') || testId.includes('task') ||
-                        cls.includes('process') || cls.includes('task') ||
-                        text.includes('background') || text.includes('running');
-
-      return hasActiveControls || (isProcess && text.length > 0 && child.offsetParent !== null);
-    });
+    const processItems = Array.from(aboveComposer.children).filter((child) => isBulkyProcessCard(child, true));
 
     return processItems.length;
   }
@@ -579,7 +601,7 @@ function Get-AntigravityComposerTopBarPayload {
 
   function triggerProjectSelect(anchorEl) {
     if (!isNewChat()) return;
-    const nativeTrigger = document.querySelector('[data-testid="project-selector-trigger"], button[aria-label*="Select project" i]');
+    const nativeTrigger = findNativeProjectTrigger();
     if (nativeTrigger) {
       if (anchorEl) {
         const rect = anchorEl.getBoundingClientRect();
@@ -1105,22 +1127,10 @@ function Get-AntigravityComposerTopBarPayload {
     if (aboveComposer && aboveComposer.children.length > 0) {
       Array.from(aboveComposer.children).forEach((child) => {
         if (!child.hasAttribute(TOP_BAR_ATTR)) {
-          const text = (child.textContent || '').toLowerCase();
-          const testId = (child.getAttribute('data-testid') || '').toLowerCase();
-          const cls = (child.className || '').toString().toLowerCase();
-
-          // Never hide error alerts or troubleshooting notices
-          if (testId.includes('error') || cls.includes('error') || child.getAttribute('role') === 'alert' ||
-              text.includes('error') || text.includes('troubleshooting') || text.includes('retry')) {
-            return;
-          }
-
-          const hasActiveControls = child.querySelector('.animate-spin, button[aria-label*="Stop" i], button[aria-label*="Cancel" i]') !== null;
-          const isProcess = testId.includes('process') || testId.includes('task') ||
-                            cls.includes('process') || cls.includes('task') ||
-                            text.includes('background') || text.includes('running');
-          if (hasActiveControls || isProcess) {
+          if (isBulkyProcessCard(child, false)) {
             child.setAttribute('data-gemini-plus-hide-bulky-process', 'true');
+          } else if (child.hasAttribute('data-gemini-plus-hide-bulky-process')) {
+            child.removeAttribute('data-gemini-plus-hide-bulky-process');
           }
         }
       });

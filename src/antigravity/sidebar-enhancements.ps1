@@ -1,4 +1,4 @@
-function Get-AntigravitySidebarEnhancementsPayload {
+﻿function Get-AntigravitySidebarEnhancementsPayload {
     @'
 (function () {
   const SYNTHETIC_SECTION_ATTR = 'data-gemini-plus-synthetic-section';
@@ -192,6 +192,10 @@ function Get-AntigravitySidebarEnhancementsPayload {
     try { el.click(); } catch (err) {}
   }
 
+  function getProjectCardName(card) {
+    return (card && card.innerText ? card.innerText : '').trim();
+  }
+
   function restoreOpenStates() {
     if (isRestoringStates) return;
     isRestoringStates = true;
@@ -200,7 +204,7 @@ function Get-AntigravitySidebarEnhancementsPayload {
       const savedProjects = getSavedProjectStates();
       const projectCards = document.querySelectorAll('button[data-project-card]');
       projectCards.forEach(card => {
-        const name = (card.innerText || '').trim();
+        const name = getProjectCardName(card);
         if (!name) return;
 
         // Skip if user recently clicked this project
@@ -210,13 +214,16 @@ function Get-AntigravitySidebarEnhancementsPayload {
           return;
         }
 
+        const expandedAttr = card.getAttribute('aria-expanded');
+        if (expandedAttr !== 'true' && expandedAttr !== 'false') return;
+
         // Each card DOM element only needs auto-restoration once upon mounting
         if (restoredCards.has(card)) return;
         restoredCards.add(card);
 
-        if (!(name in savedProjects)) return;
-        const shouldBeExpanded = Boolean(savedProjects[name]);
-        const isCurrentlyExpanded = card.getAttribute('aria-expanded') === 'true';
+        // Default projects to collapsed when no saved state exists yet
+        const shouldBeExpanded = (name in savedProjects) ? Boolean(savedProjects[name]) : false;
+        const isCurrentlyExpanded = expandedAttr === 'true';
 
         if (shouldBeExpanded !== isCurrentlyExpanded) {
           triggerElementToggle(card);
@@ -496,15 +503,101 @@ function Get-AntigravitySidebarEnhancementsPayload {
     return months + 'mo';
   }
 
+  function updateSidebarHealth(sidebarEl, allRecents, diagnostics) {
+    const diag = diagnostics || {
+      hasStore: false,
+      hasItems: false,
+      itemsCount: 0,
+      itemsRowCount: 0,
+      summariesCount: 0,
+      projectsCount: 0,
+      domRowCount: 0
+    };
+    const hasSourceData = diag.summariesCount > 0 || diag.itemsRowCount > 0 || diag.domRowCount > 0;
+    const isDegraded = Boolean(sidebarEl) && hasSourceData && allRecents.length === 0;
+    const status = isDegraded ? 'degraded' : 'ok';
+    const reason = isDegraded ? 'recents_empty_despite_data' : null;
+    const headerEl = document.querySelector('.gemini-plus-recents-header');
+    const sectionEl = headerEl ? headerEl.parentElement : null;
+    const details = {
+      recentsCount: allRecents.length,
+      hasRecentsHeader: Boolean(headerEl),
+      sectionVisible: Boolean(sectionEl && sectionEl.style.display !== 'none'),
+      ...diag
+    };
+
+    if (window.__ANTIGRAVITY_PLUS_HEALTH && typeof window.__ANTIGRAVITY_PLUS_HEALTH.report === 'function') {
+      window.__ANTIGRAVITY_PLUS_HEALTH.report('sidebar', status, reason, details);
+    } else {
+      const healthRoot = (window.__ANTIGRAVITY_PLUS_HEALTH = window.__ANTIGRAVITY_PLUS_HEALTH || {});
+      healthRoot.modules = healthRoot.modules || {};
+      healthRoot.modules.sidebar = { status, reason, details, updatedAt: Date.now() };
+    }
+  }
+  function getSidebarStore(sidebarEl) {
+    if (!sidebarEl) return null;
+    const fiberKey = Object.keys(sidebarEl).find(k => k.startsWith('__reactFiber$'));
+    if (!fiberKey) return null;
+    let fiber = sidebarEl[fiberKey];
+    while (fiber) {
+      let dep = fiber.dependencies?.firstContext;
+      while (dep) {
+        if (dep.memoizedValue && dep.memoizedValue.store && typeof dep.memoizedValue.store.getState === 'function') {
+          return dep.memoizedValue.store;
+        }
+        dep = dep.next;
+      }
+      fiber = fiber.return;
+    }
+    return null;
+  }
+
+  function upsertCatalogEntry(catalogMap, projectMap, cascadeId, summaryObj, fallbackGroupId) {
+    if (!cascadeId || !summaryObj) return;
+    const seconds = Number(summaryObj.lastModifiedTime?.seconds || summaryObj.createdTime?.seconds || 0);
+    const nanos = Number(summaryObj.lastModifiedTime?.nanos || summaryObj.createdTime?.nanos || 0);
+    const lastModifiedMs = (seconds * 1000) + Math.round(nanos / 1000000);
+    const projectId = summaryObj.trajectoryMetadata?.projectId || fallbackGroupId;
+    const rawProjectName = projectId ? projectMap.get(projectId) : null;
+    const projectName = (rawProjectName && !/^[0-9a-f-]{36}$/i.test(rawProjectName)) ? rawProjectName : null;
+    const title = summaryObj.summary || summaryObj.annotations?.title || 'Untitled Task';
+
+    if (title && lastModifiedMs > 0) {
+      const existing = catalogMap.get(cascadeId);
+      catalogMap.set(cascadeId, {
+        cascadeId,
+        title,
+        lastModifiedMs: Math.max(existing?.lastModifiedMs || 0, lastModifiedMs),
+        projectName: projectName || existing?.projectName || null
+      });
+    }
+  }
+
   function getRecents(sidebarEl) {
     const catalogMap = getThreadCatalog();
     const projectMap = getCachedProjectMap();
 
     if (sidebarEl) {
+      const store = getSidebarStore(sidebarEl);
+      const state = store ? store.getState() : null;
+      const storeProjects = state?.sidebarProjects?.projects;
+      if (storeProjects) {
+        const projEntries = storeProjects instanceof Map
+          ? Array.from(storeProjects.values())
+          : (Array.isArray(storeProjects) ? storeProjects : Object.values(storeProjects));
+        projEntries.forEach(p => {
+          const pName = p?.name || p?.label || p?.title;
+          if (p?.id && pName) {
+            projectMap.set(p.id, pName);
+          }
+        });
+      }
+
+      const storeSummaries = state?.trajectorySummaries?.summaries;
       const fiberKey = Object.keys(sidebarEl).find(k => k.startsWith('__reactFiber$'));
+      let items = null;
       if (fiberKey) {
         let fiber = sidebarEl[fiberKey];
-        let items = null;
         while (fiber) {
           if (fiber.memoizedProps && fiber.memoizedProps.items) {
             items = fiber.memoizedProps.items;
@@ -512,55 +605,59 @@ function Get-AntigravitySidebarEnhancementsPayload {
           }
           fiber = fiber.return;
         }
+      }
 
-        if (items && Array.isArray(items)) {
-          items.forEach(item => {
-            if (item.type === 'header' && item.label && item.id) {
-              const cleanId = item.id.replace(/^header-/, '');
-              projectMap.set(cleanId, item.label);
-              projectMap.set(item.id, item.label);
-            }
-            if (item.type === 'project' && item.name) {
-              projectMap.set(item.id || item.projectId, item.name);
-            }
-          });
+      if (items && Array.isArray(items)) {
+        items.forEach(item => {
+          if (item.type === 'header' && item.label && item.id) {
+            const cleanId = item.id.replace(/^header-/, '');
+            projectMap.set(cleanId, item.label);
+            projectMap.set(item.id, item.label);
+          }
+          if (item.type === 'project' && item.name) {
+            projectMap.set(item.id || item.projectId, item.name);
+          }
+        });
+      }
 
-          document.querySelectorAll('button[data-project-card]').forEach(btn => {
-            const name = (btn.innerText || '').trim();
-            const parent = btn.closest('[data-cascade-id]') || btn.closest('[data-project-id]');
-            const id = parent?.getAttribute('data-project-id');
-            if (id && name) projectMap.set(id, name);
-          });
+      document.querySelectorAll('button[data-project-card]').forEach(btn => {
+        const name = (btn.innerText || '').trim();
+        const parent = btn.closest('[data-cascade-id]') || btn.closest('[data-project-id]');
+        const id = parent?.getAttribute('data-project-id');
+        if (id && name) projectMap.set(id, name);
+      });
 
-          saveCachedProjectMap(projectMap);
+      saveCachedProjectMap(projectMap);
 
-          const rows = items.filter(i => i.type === 'row' && i.cascadeId);
-          rows.forEach(r => {
-            const s = r.summary || {};
-            const seconds = Number(s.lastModifiedTime?.seconds || s.createdTime?.seconds || 0);
-            const nanos = Number(s.lastModifiedTime?.nanos || s.createdTime?.nanos || 0);
-            const lastModifiedMs = (seconds * 1000) + Math.round(nanos / 1000000);
-            const projectId = s.trajectoryMetadata?.projectId || r.groupId;
-            const rawProjectName = projectId ? projectMap.get(projectId) : null;
-            const projectName = (rawProjectName && !/^[0-9a-f-]{36}$/i.test(rawProjectName)) ? rawProjectName : null;
-            const title = s.summary || s.annotations?.title || 'Untitled Task';
+      let updatedCatalog = false;
+      if (storeSummaries) {
+        const entries = storeSummaries instanceof Map
+          ? Array.from(storeSummaries.entries())
+          : Object.entries(storeSummaries);
+        entries.forEach(([cascadeId, summaryObj]) => {
+          upsertCatalogEntry(catalogMap, projectMap, cascadeId, summaryObj, null);
+        });
+        updatedCatalog = true;
+      }
 
-            if (title && lastModifiedMs > 0) {
-              const existing = catalogMap.get(r.cascadeId);
-              catalogMap.set(r.cascadeId, {
-                cascadeId: r.cascadeId,
-                title,
-                lastModifiedMs: Math.max(existing?.lastModifiedMs || 0, lastModifiedMs),
-                projectName: projectName || existing?.projectName || null
-              });
-            }
-          });
+      if (items && Array.isArray(items)) {
+        const rows = items.filter(i => i.type === 'row' && i.cascadeId);
+        rows.forEach(r => {
+          const storeSummary = storeSummaries
+            ? (storeSummaries instanceof Map ? storeSummaries.get(r.cascadeId) : storeSummaries[r.cascadeId])
+            : null;
+          const summaryObj = r.summary || storeSummary;
+          if (summaryObj) {
+            upsertCatalogEntry(catalogMap, projectMap, r.cascadeId, summaryObj, r.groupId);
+          }
+        });
+        updatedCatalog = true;
+      }
 
-          saveThreadCatalog(catalogMap);
-        }
+      if (updatedCatalog) {
+        saveThreadCatalog(catalogMap);
       }
     }
-
     const allTasks = Array.from(catalogMap.values()).map(t => {
       let resolvedProject = t.projectName;
       if (resolvedProject && /^[0-9a-f-]{36}$/i.test(resolvedProject)) {
@@ -573,6 +670,41 @@ function Get-AntigravitySidebarEnhancementsPayload {
       };
     });
 
+    const domRowCount = sidebarEl ? sidebarEl.querySelectorAll('[data-testid="conversation-row-sidebar"]').length : 0;
+    const storeForDiag = sidebarEl ? getSidebarStore(sidebarEl) : null;
+    const stateForDiag = storeForDiag ? storeForDiag.getState() : null;
+    const sumsForDiag = stateForDiag?.trajectorySummaries?.summaries;
+    const summariesCount = sumsForDiag
+      ? (sumsForDiag instanceof Map ? sumsForDiag.size : Object.keys(sumsForDiag).length)
+      : 0;
+    const projsForDiag = stateForDiag?.sidebarProjects?.projects;
+    const projectsCount = projsForDiag
+      ? (projsForDiag instanceof Map ? projsForDiag.size : (Array.isArray(projsForDiag) ? projsForDiag.length : Object.keys(projsForDiag).length))
+      : 0;
+    let itemsCount = 0;
+    let itemsRowCount = 0;
+    if (sidebarEl) {
+      const fkDiag = Object.keys(sidebarEl).find(k => k.startsWith('__reactFiber$'));
+      let fDiag = fkDiag ? sidebarEl[fkDiag] : null;
+      while (fDiag) {
+        if (fDiag.memoizedProps && Array.isArray(fDiag.memoizedProps.items)) {
+          itemsCount = fDiag.memoizedProps.items.length;
+          itemsRowCount = fDiag.memoizedProps.items.filter(i => i.type === 'row' && i.cascadeId).length;
+          break;
+        }
+        fDiag = fDiag.return;
+      }
+    }
+    getRecents.__lastDiagnostics = {
+      hasStore: Boolean(storeForDiag),
+      hasItems: itemsCount > 0,
+      itemsCount,
+      itemsRowCount,
+      summariesCount,
+      projectsCount,
+      domRowCount
+    };
+
     allTasks.sort((a, b) => b.lastModifiedMs - a.lastModifiedMs);
     return allTasks;
   }
@@ -580,6 +712,9 @@ function Get-AntigravitySidebarEnhancementsPayload {
   const PROJECT_PAGE_SIZE = 3;
   const PROJECT_LOADED_PREFIX = 'antigravity_plus_proj_loaded_';
   const SYNTHETIC_PROJ_PAGER_ATTR = 'data-gemini-plus-project-pager';
+  const PROJECTS_LIST_PAGE_SIZE = 5;
+  const PROJECTS_LIST_LOADED_KEY = 'antigravity_plus_projects_list_loaded';
+  const SYNTHETIC_PROJECTS_LIST_PAGER_ATTR = 'data-gemini-plus-projects-list-pager';
 
   function findProjectPager(inner, projName) {
     if (!inner) return null;
@@ -593,14 +728,16 @@ function Get-AntigravitySidebarEnhancementsPayload {
   }
 
   function layoutSidebarVirtualizer(inner, section) {
-    if (!inner || !section) return;
+    if (!inner) return;
 
-    const isCollapsed = localStorage.getItem(RECENTS_KEY) === 'true';
-    const list = section.querySelector('.gemini-plus-recents-list');
-    if (list) {
-      const nextDisplay = isCollapsed ? 'none' : 'flex';
-      if (list.style.display !== nextDisplay) {
-        list.style.display = nextDisplay;
+    if (section) {
+      const isCollapsed = localStorage.getItem(RECENTS_KEY) === 'true';
+      const list = section.querySelector('.gemini-plus-recents-list');
+      if (list) {
+        const nextDisplay = isCollapsed ? 'none' : 'flex';
+        if (list.style.display !== nextDisplay) {
+          list.style.display = nextDisplay;
+        }
       }
     }
 
@@ -619,6 +756,8 @@ function Get-AntigravitySidebarEnhancementsPayload {
     });
 
     // 1. Group tasks per project and identify native see-all / show-more buttons
+    const projectOrder = [];
+    const projectCardEls = new Map();
     const projectTasks = new Map();
     const projectNativeSeeAll = new Map();
     let activeProjName = null;
@@ -626,8 +765,10 @@ function Get-AntigravitySidebarEnhancementsPayload {
     virtualItems.forEach(el => {
       const projCard = el.querySelector('button[data-project-card]');
       if (projCard) {
-        activeProjName = (projCard.innerText || '').trim();
+        activeProjName = getProjectCardName(projCard);
         if (!projectTasks.has(activeProjName)) {
+          projectOrder.push(activeProjName);
+          projectCardEls.set(activeProjName, el);
           projectTasks.set(activeProjName, []);
         }
         return;
@@ -659,23 +800,99 @@ function Get-AntigravitySidebarEnhancementsPayload {
       }
     });
 
+    // 1b. Apply 5-project limit and manage synthetic projects-list pager
+    let projectsLoaded = parseInt(sessionStorage.getItem(PROJECTS_LIST_LOADED_KEY) || '0', 10) || 0;
+    if (projectsLoaded < 0) projectsLoaded = 0;
+    const maxProjectsVisible = PROJECTS_LIST_PAGE_SIZE + projectsLoaded;
+    const totalProjects = projectOrder.length;
+    const visibleProjectNames = new Set(projectOrder.slice(0, maxProjectsVisible));
+
+    projectOrder.forEach((projName, projIdx) => {
+      const cardEl = projectCardEls.get(projName);
+      if (!cardEl) return;
+      const nextCardDisp = projIdx < maxProjectsVisible ? '' : 'none';
+      if (cardEl.style.display !== nextCardDisp) {
+        cardEl.style.display = nextCardDisp;
+      }
+    });
+
+    let projectsListPager = inner.querySelector('[' + SYNTHETIC_PROJECTS_LIST_PAGER_ATTR + ']');
+    const hasMoreProjects = maxProjectsVisible < totalProjects;
+    const hasLessProjects = projectsLoaded > 0 && totalProjects > PROJECTS_LIST_PAGE_SIZE;
+    const showProjectsListPager = totalProjects > PROJECTS_LIST_PAGE_SIZE && (hasMoreProjects || hasLessProjects);
+
+    if (showProjectsListPager) {
+      if (!projectsListPager) {
+        projectsListPager = document.createElement('div');
+        projectsListPager.setAttribute(SYNTHETIC_PROJECTS_LIST_PAGER_ATTR, 'projects');
+        inner.appendChild(projectsListPager);
+      }
+      if (projectsListPager.style.display !== '') projectsListPager.style.display = '';
+      if (projectsListPager.className !== 'w-full flex flex-col gap-[1px] select-none') {
+        projectsListPager.className = 'w-full flex flex-col gap-[1px] select-none';
+      }
+
+      const moreProjBtn = projectsListPager.querySelector('[data-gemini-plus-projects-action="more"]');
+      const lessProjBtn = projectsListPager.querySelector('[data-gemini-plus-projects-action="less"]');
+
+      if (moreProjBtn && lessProjBtn) {
+        const moreDisp = hasMoreProjects ? 'flex' : 'none';
+        const lessDisp = hasLessProjects ? 'flex' : 'none';
+        if (moreProjBtn.style.display !== moreDisp) moreProjBtn.style.display = moreDisp;
+        if (lessProjBtn.style.display !== lessDisp) lessProjBtn.style.display = lessDisp;
+      } else {
+        projectsListPager.innerHTML = `
+          <button type="button" data-gemini-plus-projects-action="more" style="display: ${hasMoreProjects ? 'flex' : 'none'};" class="relative w-full select-none cursor-pointer rounded-lg flex flex-row group px-2 py-1.5 items-center transition-colors text-xs text-muted-foreground hover:bg-sidebar-muted hover:text-foreground border-none bg-transparent font-medium focus:outline-none text-left">Show more</button>
+          <button type="button" data-gemini-plus-projects-action="less" style="display: ${hasLessProjects ? 'flex' : 'none'};" class="relative w-full select-none cursor-pointer rounded-lg flex flex-row group px-2 py-1.5 items-center transition-colors text-xs text-muted-foreground hover:bg-sidebar-muted hover:text-foreground border-none bg-transparent font-medium focus:outline-none text-left">Show less</button>
+        `;
+      }
+
+      if (!projectsListPager.__hasListener) {
+        projectsListPager.__hasListener = true;
+        projectsListPager.addEventListener('click', (e) => {
+          const more = e.target.closest('[data-gemini-plus-projects-action="more"]');
+          if (more) {
+            e.preventDefault();
+            e.stopPropagation();
+            const curr = parseInt(sessionStorage.getItem(PROJECTS_LIST_LOADED_KEY) || '0', 10) || 0;
+            const nextLoaded = curr + PROJECTS_LIST_PAGE_SIZE;
+            sessionStorage.setItem(PROJECTS_LIST_LOADED_KEY, String(nextLoaded));
+            applyEnhancements();
+            return;
+          }
+          const less = e.target.closest('[data-gemini-plus-projects-action="less"]');
+          if (less) {
+            e.preventDefault();
+            e.stopPropagation();
+            sessionStorage.setItem(PROJECTS_LIST_LOADED_KEY, '0');
+            applyEnhancements();
+            return;
+          }
+        });
+      }
+    } else if (projectsListPager) {
+      projectsListPager.remove();
+      projectsListPager = null;
+    }
+
     // Clean up any pagers for projects no longer active in this virtual cycle
     inner.querySelectorAll('[' + SYNTHETIC_PROJ_PAGER_ATTR + ']').forEach(p => {
       const pName = p.getAttribute(SYNTHETIC_PROJ_PAGER_ATTR);
-      if (!projectTasks.has(pName)) {
+      if (!projectTasks.has(pName) || !visibleProjectNames.has(pName)) {
         p.remove();
       }
     });
 
-    // 2. Apply 3-item limit per project and manage synthetic project pagers
+    // 2. Apply 3-item limit per visible project and manage synthetic project pagers
     projectTasks.forEach((tasks, projName) => {
+      const isProjVisible = visibleProjectNames.has(projName);
       const loaded = parseInt(sessionStorage.getItem(PROJECT_LOADED_PREFIX + projName) || '0', 10) || 0;
       const maxVisible = PROJECT_PAGE_SIZE + loaded;
       const total = tasks.length;
       const nativeSeeAll = projectNativeSeeAll.get(projName);
 
       tasks.forEach((taskEl, taskIdx) => {
-        const nextDisp = taskIdx < maxVisible ? '' : 'none';
+        const nextDisp = (isProjVisible && taskIdx < maxVisible) ? '' : 'none';
         if (taskEl.style.display !== nextDisp) {
           taskEl.style.display = nextDisp;
         }
@@ -684,7 +901,7 @@ function Get-AntigravitySidebarEnhancementsPayload {
       let pager = findProjectPager(inner, projName);
       const hasMore = maxVisible < total;
       const hasLess = loaded > 0;
-      const showPager = (total > PROJECT_PAGE_SIZE || nativeSeeAll) && (hasMore || hasLess);
+      const showPager = isProjVisible && (total > PROJECT_PAGE_SIZE || nativeSeeAll) && (hasMore || hasLess);
 
       if (showPager) {
         if (!pager) {
@@ -775,6 +992,35 @@ function Get-AntigravitySidebarEnhancementsPayload {
       layoutElements.unshift(section);
     }
 
+    // Insert projects-list pager right after the last visible element of the last visible project
+    if (projectsListPager && projectsListPager.isConnected && projectOrder.length > 0) {
+      const lastVisibleProjIdx = Math.min(maxProjectsVisible, projectOrder.length) - 1;
+      const lastVisibleProjName = projectOrder[lastVisibleProjIdx];
+      let anchorEl = null;
+
+      const lastProjPager = findProjectPager(inner, lastVisibleProjName);
+      if (lastProjPager && layoutElements.includes(lastProjPager)) {
+        anchorEl = lastProjPager;
+      } else {
+        const lastProjTasks = (projectTasks.get(lastVisibleProjName) || []).filter(t => t.style.display !== 'none');
+        if (lastProjTasks.length > 0 && layoutElements.includes(lastProjTasks[lastProjTasks.length - 1])) {
+          anchorEl = lastProjTasks[lastProjTasks.length - 1];
+        } else {
+          const lastCardEl = projectCardEls.get(lastVisibleProjName);
+          if (lastCardEl && layoutElements.includes(lastCardEl)) {
+            anchorEl = lastCardEl;
+          }
+        }
+      }
+
+      if (anchorEl) {
+        const anchorIdx = layoutElements.indexOf(anchorEl);
+        layoutElements.splice(anchorIdx + 1, 0, projectsListPager);
+      } else {
+        layoutElements.push(projectsListPager);
+      }
+    }
+
     // Ensure any project pager in inner that is NOT in layoutElements is removed
     inner.querySelectorAll('[' + SYNTHETIC_PROJ_PAGER_ATTR + ']').forEach(p => {
       if (!layoutElements.includes(p)) {
@@ -824,7 +1070,15 @@ function Get-AntigravitySidebarEnhancementsPayload {
     }
 
     const allRecents = getRecents(sidebarEl);
-    if (allRecents.length === 0) return;
+    if (allRecents.length === 0) {
+      section.style.display = 'none';
+      layoutSidebarVirtualizer(inner, null);
+      updateSidebarHealth(sidebarEl, allRecents, getRecents.__lastDiagnostics);
+      return;
+    }
+    if (section.style.display !== '') {
+      section.style.display = '';
+    }
 
     const currentPath = window.location.pathname || '';
     const isCollapsed = localStorage.getItem(RECENTS_KEY) === 'true';
@@ -1022,6 +1276,7 @@ function Get-AntigravitySidebarEnhancementsPayload {
 
     // Apply layout shift after render/update
     layoutSidebarVirtualizer(inner, section);
+    updateSidebarHealth(sidebarEl, allRecents, getRecents.__lastDiagnostics);
   }
 
   let applying = false;
@@ -1065,6 +1320,7 @@ function Get-AntigravitySidebarEnhancementsPayload {
       if (m.target instanceof Element && (
         m.target.closest('[' + SYNTHETIC_SECTION_ATTR + ']') ||
         m.target.closest('[' + SYNTHETIC_PROJ_PAGER_ATTR + ']') ||
+        m.target.closest('[' + SYNTHETIC_PROJECTS_LIST_PAGER_ATTR + ']') ||
         m.target.closest('[data-gemini-plus-thread-spinner]') ||
         m.target.closest('[data-gemini-plus-thread-unread]') ||
         m.target.closest('[data-gemini-native-see-all]')

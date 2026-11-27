@@ -5,56 +5,56 @@
                   {
                       "path":  "patch.ps1",
                       "target":  "patch.ps1",
-                      "size":  2504,
-                      "sha256":  "10bdf0260613a4419d55186f830bc00ed16269f9c86bcd329d68e1a08f378b0b"
+                      "size":  2593,
+                      "sha256":  "6d591f6d91d5e41b78233494620293da5997d6e41121bb3565cab4dead6a4b2e"
                   },
                   {
                       "path":  "src/shared/logging.ps1",
                       "target":  "src/shared/logging.ps1",
-                      "size":  454,
-                      "sha256":  "6d8b8d0449e4efbdc1f71b48070e5814967655e258cbfdecc0e881a343698fea"
+                      "size":  435,
+                      "sha256":  "ee8491906727ba411ac99ef62ec0b7358d4ce7cdb248cb62533463a237e912d3"
                   },
                   {
                       "path":  "src/shared/prompting.ps1",
                       "target":  "src/shared/prompting.ps1",
-                      "size":  1465,
-                      "sha256":  "ffb402a0ad485575a931a46c790371a608331139b07b3a3e690d2ddf4ab777f2"
+                      "size":  1419,
+                      "sha256":  "7742dea43c0bdbe5ff752c4c37321ac1e5f82b4c583ba32f6aa767f9565e77df"
                   },
                   {
                       "path":  "src/shared/asar.ps1",
                       "target":  "src/shared/asar.ps1",
-                      "size":  3445,
-                      "sha256":  "4f921bbacdcee0b5a08816f372681e66648f01e33c505c2002e90de796f7681b"
+                      "size":  3348,
+                      "sha256":  "e551c938d844938733e0e20d997e395ed5a4964c6fba4099c1f848354c19b1bb"
                   },
                   {
                       "path":  "src/shared/cdp.ps1",
                       "target":  "src/shared/cdp.ps1",
-                      "size":  8949,
-                      "sha256":  "e936ccdc93e1aefa3d6b676784d2dec006d769f02f517ab343435436cc34aedc"
+                      "size":  8713,
+                      "sha256":  "52d756082f8b1d81f6470c8ce8ff0190eecf3304b3c283334f2be0fde0331eb6"
                   },
                   {
                       "path":  "src/antigravity/detection.ps1",
                       "target":  "src/antigravity/detection.ps1",
-                      "size":  6010,
-                      "sha256":  "bbaf87b00bd035e6468b07269515d0fa27deccdbf15f8d72c102005cc2ed0530"
+                      "size":  5823,
+                      "sha256":  "b57908769ca695be288ef8a1af236c3aa47e3d5d13273f2ffb60861261a590e8"
                   },
                   {
                       "path":  "src/antigravity/rtl-shared.ps1",
                       "target":  "src/antigravity/rtl-shared.ps1",
-                      "size":  6807,
-                      "sha256":  "44389f0679da785b89de330276dc05eb6fbb375372cccbeca16cc25878466be0"
+                      "size":  6613,
+                      "sha256":  "8d41c0751213c237584d7e57300ec2e0e1777736b889501a6349ee2fd9a08288"
                   },
                   {
                       "path":  "src/antigravity/rtl-payload.ps1",
                       "target":  "src/antigravity/rtl-payload.ps1",
-                      "size":  32302,
-                      "sha256":  "a8f89ca2c66e9002e5381f02df335b86bafb9a4f963eab7493e5b535724ce559"
+                      "size":  31529,
+                      "sha256":  "40719f627a4dd55cdf519898936df585338edc5f6f1899cc7107140b22c282e7"
                   },
                   {
                       "path":  "src/antigravity/ui-enhancements.ps1",
                       "target":  "src/antigravity/ui-enhancements.ps1",
-                      "size":  20706,
-                      "sha256":  "b06229d6cabb79c8bb364becf174bbebfabc32f8c3be51e073578a5d05c8743d"
+                      "size":  21821,
+                      "sha256":  "5660947053ee2777e20d097beed5a55b8e8beb542c30443435e75b939a1ccc74"
                   },
                   {
                       "path":  "src/antigravity/context-badge.ps1",
@@ -65,74 +65,74 @@
                   {
                       "path":  "src/antigravity/sidebar-enhancements.ps1",
                       "target":  "src/antigravity/sidebar-enhancements.ps1",
-                      "size":  45114,
-                      "sha256":  "f8e0c6e308aac51a3afdfbf09b84599abc21e5706706d5246daa8e455e85f378"
+                      "size":  57013,
+                      "sha256":  "24d85db8b17cb2720b7979fc1d6bc968371411ca85c735c4f20b94a07a303a1c"
                   },
                   {
                       "path":  "src/antigravity/composer-top-bar.ps1",
                       "target":  "src/antigravity/composer-top-bar.ps1",
-                      "size":  48419,
-                      "sha256":  "1f2261515c4afc5b0792b6d55b0d82f449a11e3fe5f3b25f0d284c3a8a333ef6"
+                      "size":  48571,
+                      "sha256":  "80bb2dda676f9087874e68f36934e765901d2c3ef8a1a5e759de0b62e395621b"
                   },
                   {
                       "path":  "src/antigravity/new-window-button.ps1",
                       "target":  "src/antigravity/new-window-button.ps1",
-                      "size":  15714,
-                      "sha256":  "5cb5e8bf9e70657f2022b61431e2c53c218bac0c133dc9d05c626cdc703e3aa7"
+                      "size":  15371,
+                      "sha256":  "064cbc0831dcba778729daf6fd0184cb2c6b1953b66570cc007a7cce2fcd211a"
                   },
                   {
                       "path":  "src/antigravity/payload-bundle.ps1",
                       "target":  "src/antigravity/payload-bundle.ps1",
-                      "size":  1449,
-                      "sha256":  "c4e567ae97a0f3f23f740c9019c65200114bbfec90771e682dcc679b88b48638"
+                      "size":  7596,
+                      "sha256":  "93325b4fa7352ab1a563fcadaedc6d1e1c3e87b15cf2bb2eeafd784b8d519501"
                   },
                   {
                       "path":  "src/runtime/files.ps1",
                       "target":  "src/runtime/files.ps1",
-                      "size":  7291,
-                      "sha256":  "598b57dbb2289228db8e889118543ab32adbb0e93d092dc1fb8849b84b00bfe0"
+                      "size":  7120,
+                      "sha256":  "5cc5067a2183a9c12a305164db2f16e9bb666a7b068446e5135604255c283483"
                   },
                   {
                       "path":  "src/runtime/reply-language.ps1",
                       "target":  "src/runtime/reply-language.ps1",
-                      "size":  1197,
-                      "sha256":  "f4cd0c1ef8efa2637d7b8ee1d0a70d7f268c5ff7c293f2667b3db1b227351ff3"
+                      "size":  1174,
+                      "sha256":  "f75ced25c2e0d8c7c38aa7058f9e40f317d85c2a759d7c86a52796895ce67deb"
                   },
                   {
                       "path":  "src/runtime/state.ps1",
                       "target":  "src/runtime/state.ps1",
-                      "size":  2333,
-                      "sha256":  "dc8e23e728425698ec64e790ad487aecfe34575f98e772cf716265e28c415088"
+                      "size":  2269,
+                      "sha256":  "9e6c9dfaa738ef650f4fd89873e7039112f28f7f32b3071928f3e2d2c568ddcd"
                   },
                   {
                       "path":  "src/runtime/shortcuts.ps1",
                       "target":  "src/runtime/shortcuts.ps1",
-                      "size":  3477,
-                      "sha256":  "3785a059a4896c15608208d55b9abf4edba9d8d045c9e5472db3a494aa62022a"
+                      "size":  3372,
+                      "sha256":  "2e1f67568cddf1c2348b763934828b5b0db7f6b87acdb42376c9c2110bf40f9d"
                   },
                   {
                       "path":  "src/runtime/launch.ps1",
                       "target":  "src/runtime/launch.ps1",
-                      "size":  40400,
-                      "sha256":  "76f8d97e88fa9d01993fb81dababb0bcc4d5c654de70372e3787176e4270ad23"
+                      "size":  41606,
+                      "sha256":  "be4fe9512f6e94294c57dbef9472b078b286b1592cdc1e6ca0fe71829f684da2"
                   },
                   {
                       "path":  "src/runtime/patching.ps1",
                       "target":  "src/runtime/patching.ps1",
-                      "size":  3811,
-                      "sha256":  "ec55c52c195e1c09c41efdc1150bcd66ce8256d94eabe146932d2d7c13fb958b"
+                      "size":  7341,
+                      "sha256":  "13198eafd2172a6f9f900c21f40913679bbfac8e5989ad594fc7a7b15030647b"
                   },
                   {
                       "path":  "src/runtime/updater.ps1",
                       "target":  "src/runtime/updater.ps1",
-                      "size":  10891,
-                      "sha256":  "12cdf702a08146927cdee293cb01e70d733338938baf4277e86ba451ab0a0c10"
+                      "size":  10730,
+                      "sha256":  "1a7d0b4efe438c0e12357bf7aaf7e6b6b5c58f94ef5f1017af2fadbb864ab1fc"
                   },
                   {
                       "path":  "src/ui/menu.ps1",
                       "target":  "src/ui/menu.ps1",
-                      "size":  2017,
-                      "sha256":  "52b69a4c42952e5be7204931dde4d90200a314d219e8eb9cda92dafef588d717"
+                      "size":  1956,
+                      "sha256":  "fd768a21a9803fcfe15052d76d2883c6372ff5fd4e8647ae8003f056efb761d0"
                   }
               ]
 }
